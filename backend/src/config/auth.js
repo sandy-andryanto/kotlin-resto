@@ -29,14 +29,15 @@ async function authUser(req) {
             }
         })
 
-        if(user_id !== undefined){
-            let user = await User.findOne({ _id: user_id })
+        // Tokens issued before the MongoDB -> PostgreSQL migration carry an ObjectId
+        // as `sub`; those are not valid ids anymore, so treat them as unauthenticated.
+        if(user_id !== undefined && /^\d+$/.test(String(user_id))){
+            let user = await User.findByPk(Number(user_id), {
+                attributes: { exclude: ['password'] }
+            })
 
             if(user !== undefined && user !== null){
-                const userObject = user.toObject()
-                delete userObject.password
-                delete userObject.role
-                return userObject
+                return user.toJSON()
             }
 
         }

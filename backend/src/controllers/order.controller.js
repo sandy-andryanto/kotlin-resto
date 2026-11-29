@@ -9,69 +9,37 @@
  * with this source code.
  */
 
-const moment = require('moment')
 const auth = require("../config/auth")
+const sequelize = require('../config/sequelize')
 const Order = require('../models/order.model')
 const Cart = require('../models/cart.model')
 const Table = require('../models/table.model')
 const Menu = require('../models/menu.model')
 const validate = require('validate.js');
 
-async function inital(req, res) {
-
-    let min = 1
-    let max = 1000
-    let indexes = Math.floor(Math.random() * (max - min + 1) + min)
-    let orderNumberGenerate = String(indexes).padStart(5, '0')
-    let dateIndex = moment(new Date()).format("YYYYMMDD")
-    let menuTop = await Menu.find({}).limit(1).sort({ rating: -1 });
-    let user = await auth.authUser(req)
-    let tables = await Table.find({ status: 1 })
-    let menus = await Menu.find({ status: 1 }).sort({ rating: -1 })
-
-    menus = menus.map(p => ({
-        image: p.image,
-        name: p.name,
-        category: p.category,
-        rating: menuTop.length > 0 ? ((p.rating / parseFloat(menuTop[0].rating)) * 10) : p.rating,
-        price: parseFloat(p.price.toString()),
-        description: p.description,
-    }))
-
-    let cart = []
-    let order = {
-        order_number: `${dateIndex}${orderNumberGenerate}`,
-        table_number: "",
-        order_type: "Take Away",
-        customer_name: `Customer ${orderNumberGenerate}`,
-        cashier_name: user.name,
-        total_item: 0,
-        total_paid: 0,
-        status: 0,
+// Old clients send Mongo-style decimals ({ "$numberDecimal": "3.5" }); accept those and plain numbers.
+function toNumber(value) {
+    if (value !== null && typeof value === 'object' && '$numberDecimal' in value) {
+        return parseFloat(value['$numberDecimal'])
     }
+    return parseFloat(value)
+}
 
-    let payload = {
-        tables: tables,
-        menus: menus,
-        cart: cart,
-        order: order
-    }
-    res.status(200).send(payload);
-    return;
+function isId(id) {
+    return /^\d+$/.test(String(id))
 }
 
 
-
 async function pending(req, res) {
-    let datas = await Order.find({ status: 0 }).sort({ rating: -1 });
+    let datas = await Order.findAll({ where: { status: 0 }, order: [['created_at', 'DESC'], ['id', 'DESC']] });
     res.status(200).send(datas);
     return;
 }
 
 
 async function items(req, res) {
-    let tables = await Table.find({ status: 1 })
-    let menus = await Menu.find({ status: 1 }).sort({ rating: -1 });
+    let tables = await Table.findAll({ where: { status: 1 }, order: [['id', 'ASC']] })
+    let menus = await Menu.findAll({ where: { status: 1 }, order: [['rating', 'DESC'], ['id', 'ASC']] });
     res.status(200).send({ tables: tables, menus: menus });
     return;
 }
@@ -105,78 +73,92 @@ async function save(req, res) {
         return;
     }
 
+    if (!Array.isArray(req.body.cart) || req.body.cart.some((row) => !(parseInt(row.qty) > 0) || !Number.isFinite(toNumber(row.price)))) {
+        res.status(400).json({ error: "Cart items need a valid name, qty and price" });
+        return;
+    }
+
     let user = await auth.authUser(req)
+
+    if (!user) {
+        res.status(401).json({ message: 'Invalid Token' });
+        return;
+    }
+
     let cartData = req.body.cart
     let order_number = req.body.order_number || `${new Date().getFullYear()}${new Date().getTime()}`
-    let total_item = 0
-    let total_paid = 0
+    let total_item = cartData.length
+    let total_paid = toNumber(req.body.total_paid) || 0
+    let tableNumber = req.body.table_number ? req.body.table_number : 'TAKE AWAY'
+    let status = parseInt(req.body.status)
 
-    await Cart.deleteMany({ order_number: order_number })
+    // Everything below succeeds or fails together (the Mongo version had no such guarantee).
+    const t = await sequelize.transaction();
 
-    cartData.forEach(async (row) => {
+    try {
+        await Cart.destroy({ where: { order_number: order_number }, transaction: t })
 
-        let menu = await Menu.findOne({ name: row.menu_name })
-        let qty = row.qty
-        let price = row.price
-        let total = row.total
+        for (const row of cartData) {
 
-        if (menu !== null) {
-            let cartData = {
+            let menu = await Menu.findOne({ where: { name: row.name }, transaction: t })
+
+            if (menu === null) {
+                continue
+            }
+
+            let qty = parseInt(row.qty)
+            let price = toNumber(row.price)
+            let total = price * qty
+
+            await Cart.create({
                 order_number: order_number,
                 menu_image: menu.image,
                 menu_name: menu.name,
                 qty: qty,
                 price: price,
                 total: total
+            }, { transaction: t });
+
+            if (req.body.checkout) {
+                await menu.increment('rating', { by: qty, transaction: t })
             }
-            total_item += parseInt(qty)
-            total_paid += parseFloat(total)
-            await Cart.create(cartData);
         }
 
+        let orderCurrent = await Order.findOne({ where: { order_number: order_number }, transaction: t })
 
-        if (req.body.checkout) {
-            await Menu.updateOne(
-                { name: menu.name },
-                { $inc: { rating: qty } }
-            );
+        if (orderCurrent === null) {
+            await Order.create({
+                order_number: order_number,
+                table_number: tableNumber,
+                order_type: req.body.order_type,
+                customer_name: req.body.customer_name,
+                cashier_name: user.name,
+                total_item: total_item,
+                total_paid: total_paid,
+                status: req.body.status
+            }, { transaction: t });
+        } else {
+            orderCurrent.table_number = tableNumber
+            orderCurrent.order_type = req.body.order_type
+            orderCurrent.customer_name = req.body.customer_name
+            orderCurrent.cashier_name = user.name
+            orderCurrent.total_item = total_item
+            orderCurrent.total_paid = total_paid
+            orderCurrent.status = req.body.status
+            await orderCurrent.save({ transaction: t })
         }
-    })
 
-
-    let orderCurrent = await Order.findOne({ order_number: order_number })
-    let tableNumber = req.body.table_number ? req.body.table_number : 'TAKE AWAY'
-    let status = parseInt(req.body.status)
-
-    if (orderCurrent === null) {
-        let OrderData = {
-            order_number: order_number,
-            table_number: tableNumber,
-            order_type: req.body.order_type,
-            customer_name: req.body.customer_name,
-            cashier_name: user.name,
-            total_item: total_item,
-            total_paid: total_paid,
-            status: req.body.status
+        if (req.body.order_type === 'Dine In') {
+            await Table.update(
+                { status: status },
+                { where: { name: req.body.table_number }, transaction: t }
+            )
         }
-        await Order.create(OrderData);
-    } else {
-        orderCurrent.table_number = tableNumber
-        orderCurrent.order_type = req.body.order_type
-        orderCurrent.customer_name = req.body.customer_name
-        orderCurrent.cashier_name = user.name
-        orderCurrent.total_item = total_item
-        orderCurrent.total_paid = total_paid
-        orderCurrent.status = req.body.status
-        await orderCurrent.save()
-    }
 
-
-    if (req.body.order_type === 'Dine In') {
-        await Table.updateMany(
-            { name: req.body.table_number },
-            { $set: { status: status } }
-        )
+        await t.commit()
+    } catch (err) {
+        await t.rollback()
+        throw err
     }
 
     res.status(200).send({ message: req.body.checkout ? "Your order has been completed." : "Your order has been saved as draft." });
@@ -188,41 +170,22 @@ async function save(req, res) {
 async function detail(req, res) {
 
     let id = req.params.id;
-    let order = await Order.findOne({ _id: id })
+    let order = isId(id) ? await Order.findByPk(Number(id)) : null
 
     if (order === null) {
         res.status(400).json({ error: 'These order do not match our records.' });
         return;
     }
 
-    let cart = await Cart.find({ order_number: order.order_number })
-    let tables = await Table.find({})
-    let menuTop = await Menu.find({}).limit(1).sort({ rating: -1 })
-    let menus = await Menu.find({ status: 1 }).sort({ rating: -1 })
-
-     menus = menus.map(p => ({
-        image: p.image,
-        name: p.name,
-        category: p.category,
-        rating: menuTop.length > 0 ? ((p.rating / parseFloat(menuTop[0].rating)) * 10) : p.rating,
-        price: parseFloat(p.price.toString()),
-        description: p.description,
-    }))
-
-    cart = cart.map(c => ({
-        order_number: c.order_number,
-        menu_image: c.menu_image,
-        menu_name: c.menu_name,
-        qty: c.qty,
-        price: parseFloat(c.price.toString()),
-        total: parseFloat(c.total.toString()),
-    }))
+    let cart = await Cart.findAll({ where: { order_number: order.order_number }, order: [['id', 'ASC']] })
+    let tables = await Table.findAll({ order: [['id', 'ASC']] })
+    let additional = await Menu.findAll({ where: { status: 1 }, order: [['rating', 'DESC'], ['id', 'ASC']] })
 
     let payload = {
         order: order,
         cart: cart,
         tables: tables,
-        menus: menus,
+        additional: additional
     }
 
     res.status(200).send(payload);
@@ -232,15 +195,15 @@ async function detail(req, res) {
 async function dineIn(req, res) {
 
     let id = req.params.id;
-    let order = await Order.findOne({ table_number: id })
+    let order = await Order.findOne({ where: { table_number: id }, order: [['id', 'ASC']] })
 
     if (order === null) {
         res.status(400).json({ error: 'These order do not match our records.' });
         return;
     }
 
-    let carts = await Cart.find({ order_number: order.order_number })
-    let menus = await Menu.find({})
+    let carts = await Cart.findAll({ where: { order_number: order.order_number }, order: [['id', 'ASC']] })
+    let menus = await Menu.findAll()
     let obj = []
 
     carts.map((c) => {
@@ -254,7 +217,7 @@ async function dineIn(req, res) {
                 category: mn.category,
                 rating: mn.rating,
                 qty: c.qty,
-                total: parseFloat(c.total.toString())
+                total: c.total
             }
             obj.push(objNew)
         }
@@ -274,6 +237,5 @@ module.exports = {
     save,
     detail,
     items,
-    dineIn,
-    inital
+    dineIn
 }

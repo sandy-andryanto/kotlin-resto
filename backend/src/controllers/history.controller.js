@@ -9,13 +9,19 @@
  * with this source code.
  */
 
+const { Op } = require('sequelize')
 const Order = require('../models/order.model')
 const Cart = require('../models/cart.model')
 
+// Case-insensitive "contains" match; escape LIKE wildcards typed by the user.
+function contains(keyword) {
+    return { [Op.iLike]: `%${String(keyword).replace(/[\\%_]/g, '\\$&')}%` }
+}
+
 async function list(req, res) {
 
-    let page = req.query.page || 1;
-    let limit = req.query.limit || 10;
+    let page = Math.max(parseInt(req.query.page) || 1, 1);
+    let limit = Math.max(parseInt(req.query.limit) || 10, 1);
     let offset = ((page-1)*limit)
 
     let filter = {
@@ -25,22 +31,22 @@ async function list(req, res) {
     if(req.query.search){
         let keyword = req.query.search
         filter = {
-            $and: [
-                { status: 1 }, 
+            [Op.and]: [
+                { status: 1 },
                 {
-                    $or: [
-                        { order_number: { $regex: keyword, $options: "i" } },
-                        { table_number: { $regex: keyword, $options: "i" } },
-                        { order_type: { $regex: keyword, $options: "i" } },
-                        { customer_name: { $regex: keyword, $options: "i" } },
-                        { cashier_name: { $regex: keyword, $options: "i" } }
+                    [Op.or]: [
+                        { order_number: contains(keyword) },
+                        { table_number: contains(keyword) },
+                        { order_type: contains(keyword) },
+                        { customer_name: contains(keyword) },
+                        { cashier_name: contains(keyword) }
                     ]
                 }
             ]
         }
     }
 
-    let orders = await Order.find(filter).limit(limit).skip(offset).sort({ created_at: -1 });
+    let orders = await Order.findAll({ where: filter, limit: limit, offset: offset, order: [['created_at', 'DESC'], ['id', 'DESC']] });
     res.status(200).send(orders);
     return;
 }
@@ -48,23 +54,14 @@ async function list(req, res) {
 async function detail(req, res) {
 
     let id = req.params.id;
-    let order = await Order.findOne({ _id: id })
+    let order = /^\d+$/.test(id) ? await Order.findByPk(Number(id)) : null
   
     if(order === null){
         res.status(400).json({ error: 'These order do not match our records.' });
         return;
     }
 
-    let cart  = await Cart.find({ order_number: order.order_number })
-
-    cart = cart.map(p => ({
-       order_number: p.order_number,
-       menu_image: p.menu_image,
-       menu_name: p.menu_name,
-       qty: p.qty,
-       price: parseFloat(p.price.toString()),
-       total: parseFloat(p.total.toString())
-    }))
+    let cart  = await Cart.findAll({ where: { order_number: order.order_number } })
 
     let payload = {
         order: order,

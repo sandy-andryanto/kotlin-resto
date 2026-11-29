@@ -9,30 +9,18 @@
  * with this source code.
  */
 
-const mongoose = require('mongoose');
-const schema = new mongoose.Schema({
-    image: {
-        type: String,
-        required: false,
-    },
-    name: {
-        type: String,
-        required: true,
-        unique: true
-    },
-    category: {
-        type: String,
-        required: true
-    },
-    description: {
-        type: String,
-        required: false,
-    },
-    price: { type: mongoose.Decimal128, default: 0 },
-    rating: { type: Number, default: 0 },
-    status: { type: Number, default: 1 },
-    created_at: { type: Date, default: Date.now },
-    updated_at: { type: Date, default: Date.now }
-});
-const menu = new mongoose.model('Menu', schema);
-module.exports = menu;
+const { DataTypes } = require('sequelize');
+const sequelize = require('../config/sequelize');
+const { withLegacyId, decimalField, notEmpty } = require('./base');
+
+const Menu = sequelize.define('Menu', {
+    image: { type: DataTypes.STRING, allowNull: true },
+    name: { type: DataTypes.STRING, allowNull: false, unique: true, validate: notEmpty },
+    category: { type: DataTypes.STRING, allowNull: false, validate: notEmpty },
+    description: { type: DataTypes.TEXT, allowNull: true },
+    price: decimalField(DataTypes, 'price', 10, 2),
+    rating: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    status: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 }
+}, { tableName: 'menus' });
+
+module.exports = withLegacyId(Menu);

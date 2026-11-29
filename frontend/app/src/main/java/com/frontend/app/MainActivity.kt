@@ -17,7 +17,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.airbnb.lottie.LottieAnimationView
 import android.os.Handler
 import android.os.Looper
 import android.content.Intent
@@ -25,7 +24,6 @@ import android.view.View
 import android.view.ViewTreeObserver
 import com.frontend.app.pages.LoginActivity
 import com.frontend.app.helpers.AppHelper
-import com.frontend.app.pages.CreateOrderActivity
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Response
@@ -36,7 +34,7 @@ import com.frontend.app.preferences.AppPreference
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var lottieAnimationView: LottieAnimationView
+
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,11 +60,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun loadCustomAnimation(fileName: String) {
-        val assetPath = "lottie/$fileName.json"
-        lottieAnimationView.setAnimation(assetPath)
-        lottieAnimationView.playAnimation()
-    }
 
     fun ping(context: Context) {
 

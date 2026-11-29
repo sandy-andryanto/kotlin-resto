@@ -8,36 +8,23 @@
  * please view the LICENSE.md file that was distributed
  * with this source code.
  */
- 
-const mongoose = require('mongoose');
-const schema = new mongoose.Schema({
-    order_number: {
-        type: String,
-        required: true,
-        unique: true
-    },
-    table_number: {
-        type: String,
-        required: true,
-        default: 'Take Away'
-    },
-    order_type: {
-        type: String,
-        required: true,
-    },
-    customer_name: {
-        type: String,
-        required: true,
-    },
-    cashier_name: {
-        type: String,
-        required: true,
-    },
-    total_item: { type: Number, default: 0 },
-    total_paid: { type: Number, default: 0 },
-    status: { type: Number, default: 0 },
-    created_at: { type: Date, default: Date.now },
-    updated_at: { type: Date, default: Date.now }
+
+const { DataTypes } = require('sequelize');
+const sequelize = require('../config/sequelize');
+const { withLegacyId, decimalField, notEmpty } = require('./base');
+
+const Order = sequelize.define('Order', {
+    order_number: { type: DataTypes.STRING, allowNull: false, unique: true, validate: notEmpty },
+    table_number: { type: DataTypes.STRING, allowNull: false, defaultValue: 'Take Away', validate: notEmpty },
+    order_type: { type: DataTypes.STRING, allowNull: false, validate: notEmpty },
+    customer_name: { type: DataTypes.STRING, allowNull: false, validate: notEmpty },
+    cashier_name: { type: DataTypes.STRING, allowNull: false, validate: notEmpty },
+    total_item: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    total_paid: decimalField(DataTypes, 'total_paid', 12, 2),
+    status: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 }
+}, {
+    tableName: 'orders',
+    indexes: [{ fields: ['status'] }, { fields: ['table_number'] }]
 });
-const order = new mongoose.model('Order', schema);
-module.exports = order;
+
+module.exports = withLegacyId(Order);

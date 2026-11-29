@@ -50,7 +50,7 @@ async function login(req, res) {
 
     let email = req.body.email;
     let password = req.body.password;
-    let user = await User.findOne({ email: email })
+    let user = await User.findOne({ where: { email: email } })
 
     if(user === null){
         res.status(401).json({ error: 'These credentials do not match our records.' });
@@ -92,7 +92,7 @@ async function forgot(req, res) {
     }
 
     let email = req.body.email;
-    let user = await User.findOne({ email: email })
+    let user = await User.findOne({ where: { email: email } })
     let today = new Date()
     let token = faker.string.uuid()
 
@@ -115,10 +115,23 @@ async function reset(req, res) {
 
     const rules = {
         password: {
-            presence: { message: "is required" }
+            presence: { message: "is required" },
+            length: {
+                minimum: 6,
+                maximum: 30,
+                tooShort: "needs to be at least %{count} characters long",
+                tooLong: "needs to be at most %{count} characters long"
+            }
         },
-        passwordConfirm: {
-            presence: { message: "is required" }
+        confirmPassword: {
+            equality: "password",
+            presence: { message: "is required" },
+            length: {
+                minimum: 6,
+                maximum: 30,
+                tooShort: "needs to be at least %{count} characters long",
+                tooLong: "needs to be at most %{count} characters long"
+            }
         },
         email: {
             presence: { message: "is required" },
@@ -136,7 +149,7 @@ async function reset(req, res) {
     let token = req.params.token;
     let email = req.body.email;
     let password = req.body.password;
-    let user = await User.findOne({ email: email })
+    let user = await User.findOne({ where: { email: email } })
     let hashedPassword = bcrypt.hashSync(password, 10)
 
     if(user === null){
@@ -154,7 +167,7 @@ async function reset(req, res) {
     user.forgot_password_expired = null
     await user.save()
 
-    res.status(200).send({ message: "Your password has been reset!, Now you can login." });
+    res.status(200).send({ message: "Your password has been reset!" });
     return;
 }
 

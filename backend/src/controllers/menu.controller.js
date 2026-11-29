@@ -9,19 +9,33 @@
  * with this source code.
  */
 
+const { Op } = require('sequelize')
 const Menu = require('../models/menu.model')
 
+// Case-insensitive "contains" match; escape LIKE wildcards typed by the user.
+function contains(keyword) {
+    return { [Op.iLike]: `%${String(keyword).replace(/[\\%_]/g, '\\$&')}%` }
+}
+
 async function list(req, res) {
-    let menuTop = await Menu.find({}).limit(1).sort({ rating: -1 });
-    let menu = await Menu.find({}).sort({ rating: -1 });
-    menu = menu.map(p => ({
-        image: p.image,
-        name: p.name,
-        category: p.category,
-        rating: menuTop.length > 0 ? ((p.rating / parseFloat(menuTop[0].rating)) * 10) : p.rating,
-        price: parseFloat(p.price.toString()),
-        description: p.description,
-    }))
+
+    let page = Math.max(parseInt(req.query.page) || 1, 1);
+    let limit = Math.max(parseInt(req.query.limit) || 10, 1);
+    let offset = ((page-1)*limit)
+    let filter = {}
+
+    if(req.query.search){
+        let keyword = req.query.search
+        filter = {
+            [Op.or]: [
+                { name: contains(keyword) },
+                { category: contains(keyword) },
+                { description: contains(keyword) }
+            ]
+        }
+    }
+
+    let menu = await Menu.findAll({ where: filter, limit: limit, offset: offset, order: [['rating', 'DESC'], ['id', 'ASC']] });
     res.status(200).send(menu);
     return;
 }

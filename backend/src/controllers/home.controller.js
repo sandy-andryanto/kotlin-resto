@@ -15,37 +15,21 @@ const Menu = require('../models/menu.model')
 
 async function summary(req, res) {
 
-    let getTotal = await Order.aggregate([
-        { $match: { status: 1 } },  
-        { $group: { _id: null, totalSum: { $sum: "$total_paid" } } } 
-    ]);
+    let total_sales = (await Order.sum('total_paid', { where: { status: 1 } })) || 0
 
-    let total_orders = await Order.countDocuments({ status : 1 })
-    let total_dine_in = await Order.countDocuments({ status : 1, order_type: "Dine In" })
-    let total_take_away = await Order.countDocuments({ status : 1, order_type: "Take Away" })
-    let tables = await Table.find({})
-    let products = await Menu.find().sort({ rating: -1 });
-    let total_sales = getTotal[0]?.totalSum || 0
-    let menuTop = await Menu.find({}).limit(1).sort({ rating: -1 });
+    let total_orders = await Order.count({ where: { status : 1 } })
+    let total_dine_in = await Order.count({ where: { status : 1, order_type: "Dine In" } })
+    let total_take_away = await Order.count({ where: { status : 1, order_type: "Take Away" } })
+    let tables = await Table.findAll({ order: [['id', 'ASC']] })
+    let products = await Menu.findAll({ order: [['rating', 'DESC'], ['id', 'ASC']] });
 
     let payload = {
         total_sales: total_sales,
         total_orders: total_orders,
         total_dine_in: total_dine_in,
         total_take_away: total_take_away,
-        tables: tables.map(t => ({
-            name: t.name,
-            status: t.status,
-            description: t.description,
-        })),
-        products: products.map(p => ({
-            image: p.image,
-            name: p.name,
-            category: p.category,
-            rating: menuTop.length > 0 ? ((p.rating / parseFloat(menuTop[0].rating)) * 10) : p.rating,
-            price: parseFloat(p.price.toString()),
-            description: p.description,
-        }))
+        tables: tables,
+        products: products
     }
 
     res.status(200).send(payload);
@@ -53,7 +37,7 @@ async function summary(req, res) {
 }
 
 async function table(req, res) {
-    let payload = await Table.find({})
+    let payload = await Table.findAll({ order: [['id', 'ASC']] })
     res.status(200).send(payload);
     return;
 }

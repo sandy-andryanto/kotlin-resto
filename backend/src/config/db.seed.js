@@ -13,6 +13,7 @@ require('dotenv').config();
 
 const bcrypt = require("bcryptjs");
 const { faker } = require('@faker-js/faker');
+const sequelize = require("./sequelize");
 const UserModel = require("../models/user.model.js");
 const CartModel = require("../models/cart.model.js");
 const OrderModel = require("../models/order.model.js");
@@ -21,7 +22,7 @@ const MenuModel = require("../models/menu.model.js");
 
 async function createUser() {
 
-    const total = await UserModel.countDocuments({});
+    const total = await UserModel.count();
     const hashedPassword = bcrypt.hashSync("Qwerty123!", 10)
     const genders = ["male", "female"]
     const max = 10
@@ -44,7 +45,7 @@ async function createUser() {
 
 async function createMenu() {
 
-    const total = await MenuModel.countDocuments({});
+    const total = await MenuModel.count();
 
     if (total === 0) {
 
@@ -121,10 +122,10 @@ async function createMenu() {
             },
         ]
 
-        rows.forEach(async (row) => {
+        for (const row of rows) {
             row.rating = Math.floor(Math.random() * (5 - 1 + 1)) + 1;
             await MenuModel.create(row);
-        })
+        }
 
     }
 
@@ -132,10 +133,10 @@ async function createMenu() {
 
 async function createTable() {
 
-    const total = await TableModel.countDocuments({});
+    const total = await TableModel.count();
 
     if (total === 0) {
-        for (let i = 1; i <= 12; i++) {
+        for (let i = 1; i <= 10; i++) {
             let name = i != 10 ? "T0" + i : "T" + i
             let description = faker.lorem.sentence()
             await TableModel.create({ name: name, description: description });
@@ -147,7 +148,7 @@ async function createTable() {
 
 async function createOrder() {
 
-    const total = await OrderModel.countDocuments({});
+    const total = await OrderModel.count();
 
     if (total === 0) {
         for (let i = 1; i <= 10; i++) {
@@ -162,7 +163,7 @@ async function createOrder() {
             let total_paid = 0
 
             for (let j = 1; j <= 3; j++) {
-                let menu = await MenuModel.aggregate([{ $sample: { size: 1 } }]).exec();
+                let menu = await MenuModel.findAll({ order: sequelize.literal('RANDOM()'), limit: 1 });
                 let qty = faker.number.int({ min: 1, max: 10 })
                 let price = menu[0].price
                 let total = price * qty

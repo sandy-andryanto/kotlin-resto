@@ -9,46 +9,20 @@
  * with this source code.
  */
 
-const mongoose = require('mongoose');
-const schema = new mongoose.Schema({
-    email: {
-        type: String,
-        required: true,
-        unique: true
-    },
-    password: {
-        type: String,
-        required: true,
-    },
-    name: {
-        type: String,
-        required: true,
-    },
-    gender: {
-        type: String,
-        required: true,
-    },
-    phone: {
-        type: String,
-        required: true,
-        unique: true
-    },
-    address: {
-        type: String,
-        required: true,
-    },
-    forgot_password_token: {
-        type: String,
-        required: false,
-    },
-    forgot_password_expired: {
-        type: Date,
-        required: false,
-        default: Date.now
-    },
-    status: { type: Number, default: 1 },
-    created_at: { type: Date, default: Date.now },
-    updated_at: { type: Date, default: Date.now }
-});
-const user = new mongoose.model('User', schema);
-module.exports = user;
+const { DataTypes } = require('sequelize');
+const sequelize = require('../config/sequelize');
+const { withLegacyId, notEmpty } = require('./base');
+
+const User = sequelize.define('User', {
+    email: { type: DataTypes.STRING, allowNull: false, unique: true, validate: notEmpty },
+    password: { type: DataTypes.STRING, allowNull: false, validate: notEmpty },
+    name: { type: DataTypes.STRING, allowNull: false, validate: notEmpty },
+    gender: { type: DataTypes.STRING, allowNull: false, validate: notEmpty },
+    phone: { type: DataTypes.STRING, allowNull: false, unique: true, validate: notEmpty },
+    address: { type: DataTypes.TEXT, allowNull: false, validate: notEmpty },
+    forgot_password_token: { type: DataTypes.STRING, allowNull: true },
+    forgot_password_expired: { type: DataTypes.DATE, allowNull: true, defaultValue: DataTypes.NOW },
+    status: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 }
+}, { tableName: 'users' });
+
+module.exports = withLegacyId(User);

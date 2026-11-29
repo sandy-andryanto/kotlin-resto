@@ -15,18 +15,9 @@ const cors = require("cors");
 const jwt = require('./config/jwt.js');
 const app = express();
 
-const dbConfig = require('./config/db.config');
+const sequelize = require('./config/sequelize');
 const dbSeed = require('./config/db.seed.js')
-const mongoose = require('mongoose');
 const PORT = process.env.APP_PORT || 8000;
-
-mongoose.Promise = global.Promise;
-mongoose.connect(dbConfig.url).then(() => {
-    console.log("Databse Connected Successfully!!");
-}).catch(err => {
-    console.log('Could not connect to the database', err);
-    process.exit();
-});
 
 app.use(bodyParser.urlencoded({ extended: true }))
 app.use(bodyParser.json())
@@ -38,10 +29,22 @@ require("./config/route.config")(app);
 app.use(function (err, req, res, next) {
     if (err.status !== undefined && err.status != 200) {
         res.status(err.status).send({ error: err.message });
+    } else if (!res.headersSent) {
+        console.log(err);
+        res.status(500).send({ error: 'Internal Server Error' });
     }
 })
 
-app.listen(PORT, () => {
-    dbSeed.run()
-    console.log(`${(new Date().toString())} - Server is listening on port ${PORT}`);
-});
+// Connect (tables come from `npm run db:migrate`), then start listening and seed initial data.
+sequelize.authenticate()
+    .then(() => {
+        console.log("Database Connected Successfully!!");
+        app.listen(PORT, () => {
+            dbSeed.run().catch(err => console.log('Seeding failed', err))
+            console.log(`${(new Date().toString())} - Server is listening on port ${PORT}`);
+        });
+    })
+    .catch(err => {
+        console.log('Could not connect to the database', err);
+        process.exit(1);
+    });

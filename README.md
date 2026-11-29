@@ -64,9 +64,10 @@
 	<li>
 		Backend Technologies
 		<ol type="1">
-			<li>Mongo DB</li>
+			<li>PostgreSQL 14+</li>
 			<li>Node JS LTS</li>
 			<li>Express JS for REST API </li>
+			<li>Sequelize ORM (with the <code>pg</code> driver)</li>
 		</ol>
 	</li>
 </ol>
@@ -85,31 +86,58 @@ npm install nodemon -g
 npm install
 ```
 
-#### 3. Make a .env file and customize its settings 
+#### 3. Make a .env file inside the backend directory and customize its settings 
 ```shell
-APP_ENV=development
-APP_TIMEZONE=Asia/Jakarta
-JWT_KEY=
-DB_DSN=mongodb://admin:password@localhost:27017/db
+APP_NAME="Resto Application"
+APP_PORT=8000
+APP_ENVIRONTMENT=development
+TZ=Asia/Jakarta
+
+# PostgreSQL connection
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=resto
+DB_USER=postgres
+DB_PASSWORD=your_password
+# Optional: a full URL overrides the DB_* values above
+# DATABASE_URL=postgres://postgres:your_password@localhost:5432/resto
+
+# JWT secret key
+JWT_SECRET_KEY=change_this_to_a_long_random_string
 ```
 
-#### 4. Start MongoDB Service and Running REST API
+#### 4. Start PostgreSQL, create the database and run the REST API
 ```shell
-# in Windows
-net start MongoDB
+# in Windows (service name depends on your version, e.g. postgresql-x64-16)
+net start postgresql-x64-16
 
 # in Linux
-sudo systemctl start mongod
-sudo systemctl enable mongod
+sudo systemctl start postgresql
+sudo systemctl enable postgresql
 
 # create database
-mongosh
-use my_database
+sudo -u postgres createdb resto
+# or from psql:  CREATE DATABASE resto;
 
+# create the tables with the database migrations
+# (from the backend directory)
+npm run db:migrate
 
-# running backend services
+# running backend services (demo data such as the admin user, menu and tables
+# is seeded automatically on first start)
 nodemon
 ```
+
+Useful migration commands: `npm run db:migrate:status`, `npm run db:migrate:undo` and `npm run db:migrate:undo:all`.
+
+##### Migrating existing MongoDB data (optional)
+If you are upgrading from the previous MongoDB version, run `npm run db:migrate` first, then copy your data **before the first start** of the new backend:
+```shell
+MONGO_URI="mongodb://admin:password@localhost:27017/" MONGO_DB=db npm run migrate:mongo
+# add "-- --force" to wipe the PostgreSQL tables first
+```
+Ids become integers and login tokens issued before the migration are no longer valid, so users must log in again.
+See `backend/MIGRATION.md` for details.
 
 #### 5. Install frontend dependencies, please move to directory kotlin-resto/frontend
 ```shell

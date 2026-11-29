@@ -9,26 +9,22 @@
  * with this source code.
  */
 
-const mongoose = require('mongoose');
-const schema = new mongoose.Schema({
-    order_number: {
-        type: String,
-        required: true,
-    },
-    menu_image: {
-        type: String,
-        required: false,
-    },
-    menu_name: {
-        type: String,
-        required: true,
-    },
-    qty: { type: Number, default: 0 },
-    price: { type: mongoose.Decimal128, default: 0 },
-    total: { type: mongoose.Decimal128, default: 0 },
-    status: { type: Number, default: 1 },
-    created_at: { type: Date, default: Date.now },
-    updated_at: { type: Date, default: Date.now }
+const { DataTypes } = require('sequelize');
+const sequelize = require('../config/sequelize');
+const { withLegacyId, decimalField, notEmpty } = require('./base');
+
+// Cart rows belong to an order through the order_number string (same as before).
+const Cart = sequelize.define('Cart', {
+    order_number: { type: DataTypes.STRING, allowNull: false, validate: notEmpty },
+    menu_image: { type: DataTypes.STRING, allowNull: true },
+    menu_name: { type: DataTypes.STRING, allowNull: false, validate: notEmpty },
+    qty: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+    price: decimalField(DataTypes, 'price', 10, 2),
+    total: decimalField(DataTypes, 'total', 12, 2),
+    status: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 }
+}, {
+    tableName: 'carts',
+    indexes: [{ fields: ['order_number'] }]
 });
-const cart = new mongoose.model('Cart', schema);
-module.exports = cart;
+
+module.exports = withLegacyId(Cart);

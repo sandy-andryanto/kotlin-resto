@@ -12,25 +12,23 @@
 const auth = require("../config/auth")
 const validate = require('validate.js');
 const bcrypt = require('bcryptjs');
+const { Op } = require('sequelize');
 const User = require('../models/user.model')
 
 async function detail(req, res) {
     let user = await auth.authUser(req)
-    let payload  = {
-        email: user.email,
-        name: user.name,
-        gender: user.gender,
-        phone: user.phone,
-        address: user.address
-    }
-    res.status(200).send(payload);
+    res.status(200).send(user);
     return;
 }
 
 async function update(req, res) {
 
     let user = await auth.authUser(req)
-    let user_id = user._id
+    if (!user) {
+        res.status(401).json({ message: 'Invalid Token' });
+        return;
+    }
+    let user_id = user.id
 
     const rules = {
         email: {
@@ -58,8 +56,8 @@ async function update(req, res) {
         return;
     }
 
-    let checkEmail = await User.find({ $and: [ { _id: {$ne: user_id} }, { email: req.body.email }] }).limit(1)
-    let checkPhone = await User.find({ $and: [ { _id: {$ne: user_id} }, { phone: req.body.phone }] }).limit(1)
+    let checkEmail = await User.findAll({ where: { id: { [Op.ne]: user_id }, email: req.body.email }, limit: 1 })
+    let checkPhone = await User.findAll({ where: { id: { [Op.ne]: user_id }, phone: req.body.phone }, limit: 1 })
     
     if(checkEmail.length > 0){
         res.status(400).json({ error: 'The email address has already been taken.!' });
@@ -71,7 +69,7 @@ async function update(req, res) {
         return;
     }
 
-    let session = await User.findOne({ _id: user_id })
+    let session = await User.findByPk(user_id)
     session.email = req.body.email
     session.name = req.body.name
     session.gender = req.body.gender
@@ -86,7 +84,11 @@ async function update(req, res) {
 async function password(req, res) {
 
     let user = await auth.authUser(req)
-    let user_id = user._id
+    if (!user) {
+        res.status(401).json({ message: 'Invalid Token' });
+        return;
+    }
+    let user_id = user.id
 
     const rules = {
         currentPassword: {
@@ -126,7 +128,7 @@ async function password(req, res) {
         return;
     }
 
-    let session = await User.findOne({ _id: user_id })
+    let session = await User.findByPk(user_id)
     let password = req.body.currentPassword
 
     if (!bcrypt.compareSync(password, session.password)) {
@@ -134,7 +136,7 @@ async function password(req, res) {
         return;
     }
 
-    session.password = bcrypt.hashSync(password, 10)
+    session.password = bcrypt.hashSync(req.body.password, 10)
     await session.save()
 
     res.status(200).send({ message: "Your current password has been changed!!" });

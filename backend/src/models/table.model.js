@@ -9,20 +9,14 @@
  * with this source code.
  */
 
-const mongoose = require('mongoose');
-const schema = new mongoose.Schema({
-    name: {
-        type: String,
-        required: true,
-        unique: true
-    },
-    description: {
-        type: String,
-        required: false,
-    },
-    status: { type: Number, default: 1 },
-    created_at: { type: Date, default: Date.now },
-    updated_at: { type: Date, default: Date.now }
-});
-const table = new mongoose.model('Table', schema);
-module.exports = table;
+const { DataTypes } = require('sequelize');
+const sequelize = require('../config/sequelize');
+const { withLegacyId, notEmpty } = require('./base');
+
+const Table = sequelize.define('Table', {
+    name: { type: DataTypes.STRING, allowNull: false, unique: true, validate: notEmpty },
+    description: { type: DataTypes.TEXT, allowNull: true },
+    status: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 }
+}, { tableName: 'tables' });
+
+module.exports = withLegacyId(Table);
