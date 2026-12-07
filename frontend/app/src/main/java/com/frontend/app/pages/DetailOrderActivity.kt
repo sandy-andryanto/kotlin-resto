@@ -11,6 +11,7 @@
 
 package com.frontend.app.pages
 
+import android.net.Uri
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -60,14 +61,7 @@ class DetailOrderActivity : AppCompatActivity() {
 
 
         btnBackClicked.setOnClickListener {
-            val intent = Intent(this, MainAppActivity::class.java)
-            if(status == 1){
-                intent.putExtra("tabActive", "history")
-                startActivity(intent)
-            }else{
-                intent.putExtra("tabActive", "order")
-                startActivity(intent)
-            }
+            AppHelper.openMain(this, if (status == 1) "history" else "order")
         }
 
         val rootView = findViewById<View>(android.R.id.content)
@@ -86,74 +80,56 @@ class DetailOrderActivity : AppCompatActivity() {
         }
     }
 
-    private fun loadData(context: Context, id:String) {
-        try {
+    private fun loadData(context: Context, id: String) {
+        val btnBackClicked = findViewById<Button>(R.id.btnBack)
+        val recyclerView = findViewById<RecyclerView>(R.id.recyclerProduct)
+        val shimmerLoader = findViewById<ShimmerFrameLayout>(R.id.shimmerContent)
+        val mainContent = findViewById<LinearLayout>(R.id.mainContent)
+        val request = AppHelper.getHttpRequest(context, "api/history/detail/${Uri.encode(id)}")
+        val orderNumber = findViewById<TextView>(R.id.txtOrderId)
+        val orderDate = findViewById<TextView>(R.id.txtOrderDate)
+        val tableNumber = findViewById<TextView>(R.id.txtTableNumber)
+        val orderType = findViewById<TextView>(R.id.txtOrderType)
+        val customerName = findViewById<TextView>(R.id.txtCustomerName)
+        val cashierName = findViewById<TextView>(R.id.txtCasheirName)
+        val totalItem = findViewById<TextView>(R.id.txtTotalItem)
+        val totalPaid = findViewById<TextView>(R.id.txtTotalPaid)
 
-            val btnBackClicked = findViewById<Button>(R.id.btnBack)
-            val recyclerView = findViewById<RecyclerView>(R.id.recyclerProduct)
-            val shimmerLoader = findViewById<ShimmerFrameLayout>(R.id.shimmerContent)
-            val mainContent = findViewById<LinearLayout>(R.id.mainContent)
-            val client = AppHelper.getHttpClient()
-            val request = AppHelper.getHttpRequest(context, "api/history/detail/${id}")
-            val orderNumber = findViewById<TextView>(R.id.txtOrderId)
-            val orderDate = findViewById<TextView>(R.id.txtOrderDate)
-            val tableNumber = findViewById<TextView>(R.id.txtTableNumber)
-            val orderType = findViewById<TextView>(R.id.txtOrderType)
-            val customerName = findViewById<TextView>(R.id.txtCustomerName)
-            val cashierName = findViewById<TextView>(R.id.txtCasheirName)
-            val totalItem = findViewById<TextView>(R.id.txtTotalItem)
-            val totalPaid = findViewById<TextView>(R.id.txtTotalPaid)
+        recyclerView.layoutManager = LinearLayoutManager(context)
+        shimmerLoader.visibility = View.VISIBLE
+        shimmerLoader.startShimmer()
+        mainContent.visibility = View.GONE
 
-            recyclerView.layoutManager = LinearLayoutManager(context)
+        AppHelper.apiCall<DetailOrderResponse>(
+            context, request, DetailOrderResponse::class.java,
+            onSuccess = { data ->
+                val order = data.order
 
-            shimmerLoader.visibility = View.VISIBLE
-            shimmerLoader.startShimmer()
-            mainContent.visibility = View.GONE
+                orderNumber.text = order.order_number
+                orderDate.text = AppHelper.formatWithOrdinal(order.created_at)
+                tableNumber.text = if (order.order_type == "Dine In") order.table_number else "-"
+                orderType.text = order.order_type
+                customerName.text = order.customer_name
+                cashierName.text = order.cashier_name
+                totalItem.text = "${order.total_item} pcs"
+                totalPaid.text = "\$ ${String.format("%.2f", order.total_paid.toDouble())}"
+                recyclerView.adapter = CartAdapter(data.cart ?: emptyList())
+                status = order.status.toInt()
 
-            client.newCall(request).enqueue(object : Callback {
+                btnBackClicked.text =
+                    if (order.status.toInt() == 1) "Back To History" else "Back To Current Order"
 
-                override fun onFailure(call: Call, e: IOException) {
-                    (context as Activity).runOnUiThread {
-                        println(e.toString())
-                    }
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    (context as Activity).runOnUiThread {
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            val responseBody = response.body?.string()
-                            val data = Gson().fromJson(responseBody, DetailOrderResponse::class.java)
-                            val order = data.order
-
-                            orderNumber.text = order.order_number
-                            orderDate.text = "${AppHelper.formatWithOrdinal(order.created_at)}"
-                            tableNumber.text =  if (order.order_type == "Dine In") order.table_number else "-"
-                            orderType.text = order.order_type
-                            customerName.text = order.customer_name
-                            cashierName.text = order.cashier_name
-                            totalItem.text = "${order.total_item.toString()} pcs"
-                            totalPaid.text = "\$ ${String.format("%.2f", order.total_paid.toDouble())}"
-                            recyclerView.adapter = CartAdapter(data.cart)
-                            status = order.status.toInt()
-
-                            if(order.status.toInt() == 1){
-                                btnBackClicked.text = "Back To History"
-                            }else{
-                                btnBackClicked.text = "Back To Current Order"
-                            }
-
-                            shimmerLoader.stopShimmer()
-                            shimmerLoader.visibility = View.GONE
-                            mainContent.visibility = View.VISIBLE
-                        }, 2000)
-                    }
-                }
-
-            })
-
-        }catch (e: Exception) {
-            println("Something went wrong : ${e.message}")
-        }
+                shimmerLoader.stopShimmer()
+                shimmerLoader.visibility = View.GONE
+                mainContent.visibility = View.VISIBLE
+            },
+            onError = { message ->
+                shimmerLoader.stopShimmer()
+                shimmerLoader.visibility = View.GONE
+                mainContent.visibility = View.VISIBLE
+                AppHelper.showToast(context, message, true)
+            }
+        )
     }
 
 }

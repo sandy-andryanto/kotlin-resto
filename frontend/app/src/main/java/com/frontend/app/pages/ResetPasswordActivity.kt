@@ -11,6 +11,7 @@
 
 package com.frontend.app.pages
 
+import android.net.Uri
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
@@ -118,51 +119,30 @@ class ResetPasswordActivity : AppCompatActivity() {
 
     private fun doSubmit(
         context: Context,
-        token:String,
-        email:String,
-        password:String,
-        passwordConfirm:String
+        token: String,
+        email: String,
+        password: String,
+        passwordConfirm: String
     ) {
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_progress, null)
-        val dialog = AlertDialog.Builder(this)
-            .setView(dialogView)
-            .setCancelable(false) // optional
-            .create()
-        dialog.show()
-
+        val dialog = AppHelper.progressDialog(this)
         val postData = ResetPasswordRequest(email, password, passwordConfirm)
-        val client = AppHelper.getHttpClient()
-        val request = AppHelper.postHttpRequest(context, "api/auth/email/reset/$token", postData)
+        val request = AppHelper.postHttpRequest(
+            context, "api/auth/email/reset/${Uri.encode(token)}", postData
+        )
 
-        client.newCall(request).enqueue(object : Callback {
-
-            override fun onResponse(call: Call, response: Response) {
-                (context as Activity).runOnUiThread{
-                    Handler(Looper.getMainLooper()).postDelayed({
-                        dialog.dismiss()
-                        val responseBody = response.body?.string()
-                        if(response.code == 200){
-                            val successResponse = Gson().fromJson(responseBody, SuccessResponse::class.java)
-                            val intent = Intent(context, LoginActivity::class.java)
-                            AppHelper.showToast(context, successResponse.message, false)
-                            startActivity(intent)
-                        }else{
-                            val errorResponse = Gson().fromJson(responseBody, ErrorResponse::class.java)
-                            val emailLayout = findViewById<TextInputLayout>(R.id.emailEditTextLayout)
-                            emailLayout.error = errorResponse.error
-                        }
-                    }, 2000)
-                }
+        AppHelper.apiCall<SuccessResponse>(
+            context, request, SuccessResponse::class.java,
+            onSuccess = { result ->
+                dialog.dismiss()
+                AppHelper.showToast(context, result.message, false)
+                val intent = Intent(context, LoginActivity::class.java)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                startActivity(intent)
+            },
+            onError = { message ->
+                dialog.dismiss()
+                findViewById<TextInputLayout>(R.id.emailEditTextLayout).error = message
             }
-
-            override fun onFailure(call: Call, e: IOException) {
-                (context as Activity).runOnUiThread{
-                    dialog.dismiss()
-                    println(e)
-                }
-            }
-
-        })
-
+        )
     }
 }

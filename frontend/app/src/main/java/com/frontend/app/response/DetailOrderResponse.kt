@@ -13,5 +13,5 @@ package com.frontend.app.response
 
 data class DetailOrderResponse(
     val order: OrderResponse,
-    val cart: List<CartResponse>,
+    val cart: List<CartResponse>?,
 )

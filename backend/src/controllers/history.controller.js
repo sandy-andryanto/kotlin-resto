@@ -21,7 +21,7 @@ function contains(keyword) {
 async function list(req, res) {
 
     let page = Math.max(parseInt(req.query.page) || 1, 1);
-    let limit = Math.max(parseInt(req.query.limit) || 10, 1);
+    let limit = Math.min(Math.max(parseInt(req.query.limit) || 10, 1), 100);
     let offset = ((page-1)*limit)
 
     let filter = {

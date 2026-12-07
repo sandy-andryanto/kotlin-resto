@@ -41,6 +41,7 @@ import com.frontend.app.R
 import com.frontend.app.adapters.MenuOrderAdapter
 import com.frontend.app.adapters.MenuOrderHandleAdapter
 import com.frontend.app.helpers.AppHelper
+import com.frontend.app.requests.CartLineRequest
 import com.frontend.app.requests.OrderRequest
 import com.frontend.app.response.CartResponse
 import com.frontend.app.response.ErrorResponse
@@ -134,9 +135,7 @@ class CreateOrderActivity : AppCompatActivity() {
         recyclerOrderDetail.layoutManager = LinearLayoutManager(this@CreateOrderActivity)
 
         btnBackClicked.setOnClickListener {
-            val intent = Intent(this, MainAppActivity::class.java)
-            intent.putExtra("tabActive", "order")
-            startActivity(intent)
+            AppHelper.openMain(this, "order")
         }
 
         bottomNav.setOnItemSelectedListener { item ->
@@ -162,13 +161,16 @@ class CreateOrderActivity : AppCompatActivity() {
                 isValid = false
             }
 
-            if(selectedOrderType  == "Dine In" && selectedTableNumber === null){
+            if(selectedOrderType == "Dine In" && selectedTableNumber == null){
                 optionTableNumberLayout.error = "Table number is required"
                 isValid = false
             }
 
-            if(customer.isEmpty()){
-                txtCustomerNameLayout.error = "Customer name is required"
+            if(customer.trim().length < 6){
+                txtCustomerNameLayout.error = "Customer name must be at least 6 characters"
+                isValid = false
+            } else if (customer.trim().length > 50) {
+                txtCustomerNameLayout.error = "Customer name must be at most 50 characters"
                 isValid = false
             }
 
@@ -272,62 +274,48 @@ class CreateOrderActivity : AppCompatActivity() {
     }
 
     private fun loadData(context: Context) {
-        try {
+        val optionTableNumber = findViewById<AutoCompleteTextView>(R.id.optionTableNumber)
+        val txtOrderNumber = findViewById<TextInputEditText>(R.id.txtOrderNumber)
+        val txtCustomerName = findViewById<TextInputEditText>(R.id.txtCustomerName)
+        val recyclerProduct = findViewById<RecyclerView>(R.id.recyclerProduct)
+        val shimmerLoader = findViewById<ShimmerFrameLayout>(R.id.shimmerContent)
+        val mainContent = findViewById<ScrollView>(R.id.mainContent)
+        val request = AppHelper.getHttpRequest(context, "api/order/initial")
 
-            val optionTableNumber = findViewById<AutoCompleteTextView>(R.id.optionTableNumber)
-            val txtOrderNumber = findViewById<TextInputEditText>(R.id.txtOrderNumber)
-            val txtCustomerName = findViewById<TextInputEditText>(R.id.txtCustomerName)
-            val recyclerProduct = findViewById<RecyclerView>(R.id.recyclerProduct)
-            val shimmerLoader = findViewById<ShimmerFrameLayout>(R.id.shimmerContent)
-            val mainContent = findViewById<ScrollView>(R.id.mainContent)
-            val client = AppHelper.getHttpClient()
-            val request = AppHelper.getHttpRequest(context, "api/order/initial")
+        recyclerProduct.layoutManager = LinearLayoutManager(context)
+        shimmerLoader.visibility = View.VISIBLE
+        shimmerLoader.startShimmer()
+        mainContent.visibility = View.GONE
 
-            recyclerProduct.layoutManager = LinearLayoutManager(context)
-            shimmerLoader.visibility = View.VISIBLE
-            shimmerLoader.startShimmer()
-            mainContent.visibility = View.GONE
-
-            client.newCall(request).enqueue(object : Callback {
-
-                override fun onFailure(call: Call, e: IOException) {
-                    (context as Activity).runOnUiThread {
-                        println(e.toString())
-                    }
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    (context as Activity).runOnUiThread {
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            val responseBody = response.body?.string()
-                            val data = Gson().fromJson(responseBody, OrderInitResponse::class.java)
-                            val tablesData = data.tables.map { it.name }
-                            val tableNumberAdapterOption = ArrayAdapter(
-                                this@CreateOrderActivity,
-                                android.R.layout.simple_dropdown_item_1line,
-                                tablesData
-                            )
-                            tables = data.tables
-                            optionTableNumber.setAdapter(tableNumberAdapterOption)
-                            recyclerProduct.adapter =
-                                MenuOrderAdapter(data.menus) { item -> handleClicked(item) }
-                            menuOriginals = data.menus
-                            orderNumber = data.order.order_number
-                            txtOrderNumber.setText(data.order.order_number)
-                            txtCustomerName.setText(data.order.customer_name)
-                            shimmerLoader.stopShimmer()
-                            shimmerLoader.visibility = View.GONE
-                            mainContent.visibility = View.VISIBLE
-                        }, 2000)
-                    }
-                }
-
-            })
-
-
-        } catch (e: Exception) {
-            println("Something went wrong : ${e.message}")
-        }
+        AppHelper.apiCall<OrderInitResponse>(
+            context, request, OrderInitResponse::class.java,
+            onSuccess = { data ->
+                val tableList = data.tables ?: emptyList()
+                val menus = data.menus ?: emptyList()
+                tables = tableList
+                optionTableNumber.setAdapter(
+                    ArrayAdapter(
+                        this@CreateOrderActivity,
+                        android.R.layout.simple_dropdown_item_1line,
+                        tableList.map { it.name }
+                    )
+                )
+                recyclerProduct.adapter = MenuOrderAdapter(menus) { item -> handleClicked(item) }
+                menuOriginals = menus
+                orderNumber = data.order?.order_number ?: ""
+                txtOrderNumber.setText(orderNumber)
+                txtCustomerName.setText(data.order?.customer_name ?: "")
+                shimmerLoader.stopShimmer()
+                shimmerLoader.visibility = View.GONE
+                mainContent.visibility = View.VISIBLE
+            },
+            onError = { message ->
+                shimmerLoader.stopShimmer()
+                shimmerLoader.visibility = View.GONE
+                mainContent.visibility = View.VISIBLE
+                AppHelper.showToast(context, message, true)
+            }
+        )
     }
 
     private fun handleClicked(menu: ProductResponse) {
@@ -349,7 +337,7 @@ class CreateOrderActivity : AppCompatActivity() {
             val index = currentCart.indexOfFirst { it.menu_name == menu.name }
             if (index != -1) {
                 val newQty = currentCart[index].qty.toInt() + 1
-                val newTotal = currentCart[index].total.toDouble() * newQty
+                val newTotal = currentCart[index].price.toDouble() * newQty
                 currentCart[index].qty = newQty
                 currentCart[index].total = newTotal
             }
@@ -420,7 +408,9 @@ class CreateOrderActivity : AppCompatActivity() {
             val recyclerOrderDetail = findViewById<RecyclerView>(R.id.recyclerOrderDetail)
             val currentCart = cart
             val index = currentCart.indexOfFirst { it.menu_name == item.menu_name }
-            currentCart.removeAt(index)
+            if (index != -1) {
+                currentCart.removeAt(index)
+            }
             cart = currentCart
             recyclerOrderDetail.adapter = MenuOrderHandleAdapter(
                 items = cart,
@@ -483,71 +473,40 @@ class CreateOrderActivity : AppCompatActivity() {
     }
 
     private fun onSubmit() {
-        try {
+        val context = this@CreateOrderActivity
+        val isTakeAway = selectedOrderType == "Take Away"
+        val orderType = selectedOrderType ?: return
 
-            val context = this@CreateOrderActivity
-            val dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_progress, null)
-            val dialog = AlertDialog.Builder(context)
-                .setView(dialogView)
-                .setCancelable(false) // optional
-                .create()
-            dialog.show()
+        val dialog = AppHelper.progressDialog(context)
 
-            val checkout = if (selectedOrderType === "Take Away") 1 else 0
-            val order_number = findViewById<TextInputEditText>(R.id.txtOrderNumber).text.toString()
-            val customer_name = findViewById<TextInputEditText>(R.id.txtCustomerName).text.toString()
-            val order_type = selectedOrderType
-            val status =  if (selectedOrderType === "Take Away") 1 else 0
-            val cart = cart
-            val table_number =  if (selectedOrderType === "Dine In") selectedTableNumber else "Take Away"
-            val total_paid = findViewById<TextInputEditText>(R.id.txtTotalItem).text.toString()
+        // total paid comes from the cart itself (it used to be read from the
+        // "total items" field, i.e. the number of pieces instead of the amount)
+        val totalPaid = cart.sumOf { it.price.toDouble() * it.qty.toInt() }
 
-            val formData = OrderRequest(
-                checkout,
-                order_number,
-                customer_name,
-                order_type.toString(),
-                status,
-                cart,
-                table_number.toString(),
-                total_paid.toDouble()
-            )
+        val formData = OrderRequest(
+            checkout = if (isTakeAway) 1 else 0,
+            order_number = findViewById<TextInputEditText>(R.id.txtOrderNumber).text.toString(),
+            customer_name = findViewById<TextInputEditText>(R.id.txtCustomerName).text.toString().trim(),
+            order_type = orderType,
+            status = if (isTakeAway) 1 else 0,
+            cart = cart.map { CartLineRequest.from(it) },
+            table_number = if (isTakeAway) null else selectedTableNumber,
+            total_paid = totalPaid
+        )
 
-            val client = AppHelper.getHttpClient()
-            val request = AppHelper.postHttpRequest(context, "api/order/save", formData)
+        val request = AppHelper.postHttpRequest(context, "api/order/save", formData)
 
-            client.newCall(request).enqueue(object : Callback {
-
-                override fun onResponse(call: Call, response: Response) {
-                    (context as Activity).runOnUiThread{
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            dialog.dismiss()
-                            val responseBody = response.body?.string()
-                            if(response.code == 200){
-                                val resultResponse = Gson().fromJson(responseBody, SuccessResponse::class.java)
-                                val intent = Intent(context, MainAppActivity::class.java)
-                                AppHelper.showToast(context, resultResponse.message, false)
-                                intent.putExtra("tabActive", if (selectedOrderType === "Take Away") "history" else "order")
-                                startActivity(intent)
-                            }else{
-                                val resultResponse = Gson().fromJson(responseBody, ErrorResponse::class.java)
-                                AppHelper.showToast(context, resultResponse.error, true)
-                            }
-                        }, 2000)
-                    }
-                }
-
-                override fun onFailure(call: Call, e: IOException) {
-                    (context as Activity).runOnUiThread{
-                        dialog.dismiss()
-                        println(e)
-                    }
-                }
-
-            })
-
-        } catch (e: Exception) {
-            println("Something went wrong : ${e.message}")
-        }
+        AppHelper.apiCall<SuccessResponse>(
+            context, request, SuccessResponse::class.java,
+            onSuccess = { result ->
+                dialog.dismiss()
+                AppHelper.showToast(context, result.message, false)
+                AppHelper.openMain(context, if (isTakeAway) "history" else "order")
+            },
+            onError = { message ->
+                dialog.dismiss()
+                AppHelper.showToast(context, message, true)
+            }
+        )
     }
 }

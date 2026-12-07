@@ -105,48 +105,24 @@ class ChangePasswordActivity : AppCompatActivity() {
         }
     }
 
-    private fun submit(context: Context, postData: PasswordRequest){
-
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_progress, null)
-        val dialog = AlertDialog.Builder(this)
-            .setView(dialogView)
-            .setCancelable(false) // optional
-            .create()
-        dialog.show()
-
+    private fun submit(context: Context, postData: PasswordRequest) {
+        val dialog = AppHelper.progressDialog(this)
         val passwordCurrentLayout = findViewById<TextInputLayout>(R.id.currentPasswordEditTextLayout)
-        passwordCurrentLayout.error = ""
+        passwordCurrentLayout.error = null
 
-        val client = AppHelper.getHttpClient()
         val request = AppHelper.postHttpRequest(context, "api/profile/password", postData)
 
-        client.newCall(request).enqueue(object : Callback {
-
-            override fun onResponse(call: Call, response: Response) {
-                (context as Activity).runOnUiThread{
-                    Handler(Looper.getMainLooper()).postDelayed({
-                        dialog.dismiss()
-                        val responseBody = response.body?.string()
-                        if(response.code == 200){
-                            val successResponse = Gson().fromJson(responseBody, SuccessResponse::class.java)
-                            AppHelper.showToast(context, successResponse.message, false)
-                        }else{
-                            val errorResponse = Gson().fromJson(responseBody, ErrorResponse::class.java)
-                            passwordCurrentLayout.error = errorResponse.error
-                        }
-                    }, 2000)
-                }
+        AppHelper.apiCall<SuccessResponse>(
+            context, request, SuccessResponse::class.java,
+            onSuccess = { result ->
+                dialog.dismiss()
+                AppHelper.showToast(context, result.message, false)
+            },
+            onError = { message ->
+                dialog.dismiss()
+                passwordCurrentLayout.error = message
             }
-
-            override fun onFailure(call: Call, e: IOException) {
-                (context as Activity).runOnUiThread{
-                    dialog.dismiss()
-                    println(e)
-                }
-            }
-
-        })
-
+        )
     }
 
 }

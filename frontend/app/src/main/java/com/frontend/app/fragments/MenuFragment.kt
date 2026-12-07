@@ -152,49 +152,35 @@ class MenuFragment : Fragment() {
     }
 
     private fun loadData(view: View) {
-        try {
+        val recyclerView = view.findViewById<RecyclerView>(R.id.recyclerProduct)
+        val shimmerLoader = view.findViewById<ShimmerFrameLayout>(R.id.shimmerContent)
+        val mainContent = view.findViewById<ScrollView>(R.id.mainContent)
+        val ctx = requireContext()
+        // the API paginates (10 rows by default) - ask for the whole menu
+        val request = AppHelper.getHttpRequest(ctx, "api/menu/list?limit=1000")
 
-            val recyclerView = view.findViewById<RecyclerView>(R.id.recyclerProduct)
-            val shimmerLoader = view.findViewById<ShimmerFrameLayout>(R.id.shimmerContent)
-            val mainContent = view.findViewById<ScrollView>(R.id.mainContent)
-            val client = AppHelper.getHttpClient()
-            val request = AppHelper.getHttpRequest(requireContext(), "api/menu/list")
+        recyclerView.layoutManager = LinearLayoutManager(ctx)
+        shimmerLoader.visibility = View.VISIBLE
+        shimmerLoader.startShimmer()
+        mainContent.visibility = View.GONE
 
-            recyclerView.layoutManager = LinearLayoutManager(requireContext())
-
-            shimmerLoader.visibility = View.VISIBLE
-            shimmerLoader.startShimmer()
-            mainContent.visibility = View.GONE
-
-            client.newCall(request).enqueue(object : Callback {
-
-
-                override fun onFailure(call: Call, e: IOException) {
-                    (context as Activity).runOnUiThread {
-                        println(e.toString())
-                    }
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    (context as Activity).runOnUiThread {
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            val responseBody = response.body?.string()
-                            val type = object : TypeToken<List<ProductResponse>>() {}.type
-                            val data: List<ProductResponse> = Gson().fromJson(responseBody, type)
-                            shimmerLoader.stopShimmer()
-                            shimmerLoader.visibility = View.GONE
-                            mainContent.visibility = View.VISIBLE
-                            recyclerView.adapter = MenuAdapter(data)
-                            menuOriginals = data
-                        }, 2000)
-                    }
-                }
-
-            })
-
-        } catch (e: Exception) {
-            println("Something went wrong: ${e.message}")
-        }
+        val type = object : TypeToken<List<ProductResponse>>() {}.type
+        AppHelper.apiCall<List<ProductResponse>>(
+            ctx, request, type,
+            onSuccess = { data ->
+                shimmerLoader.stopShimmer()
+                shimmerLoader.visibility = View.GONE
+                mainContent.visibility = View.VISIBLE
+                recyclerView.adapter = MenuAdapter(data)
+                menuOriginals = data
+            },
+            onError = { message ->
+                shimmerLoader.stopShimmer()
+                shimmerLoader.visibility = View.GONE
+                mainContent.visibility = View.VISIBLE
+                AppHelper.showToast(ctx, message, true)
+            }
+        )
     }
 
     companion object {

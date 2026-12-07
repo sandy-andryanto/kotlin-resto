@@ -16,6 +16,6 @@ data class SummaryResponse(
     val total_orders: Number,
     val total_dine_in: Number,
     val total_take_away: Number,
-    val tables: List<TableResponse>,
-    val products: List<ProductResponse>,
+    val tables: List<TableResponse>?,
+    val products: List<ProductResponse>?,
 )

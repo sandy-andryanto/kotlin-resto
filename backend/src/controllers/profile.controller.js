@@ -17,6 +17,10 @@ const User = require('../models/user.model')
 
 async function detail(req, res) {
     let user = await auth.authUser(req)
+    if (!user) {
+        res.status(401).json({ error: 'Invalid Token' });
+        return;
+    }
     res.status(200).send(user);
     return;
 }
@@ -132,7 +136,9 @@ async function password(req, res) {
     let password = req.body.currentPassword
 
     if (!bcrypt.compareSync(password, session.password)) {
-        res.status(401).send({error: "Incorrect current password please try again !!"});
+        // 400, not 401: the session is fine, only the typed password is wrong
+        // (the app logs the user out on 401)
+        res.status(400).send({error: "Incorrect current password please try again !!"});
         return;
     }
 

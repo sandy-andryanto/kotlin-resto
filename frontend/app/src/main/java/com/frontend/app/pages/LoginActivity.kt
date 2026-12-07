@@ -108,51 +108,27 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
-    private fun doSubmit(context: Context, email:String, password:String) {
+    private fun doSubmit(context: Context, email: String, password: String) {
+        val dialog = AppHelper.progressDialog(this)
+        val request = AppHelper.postHttpRequest(context, "api/auth/login", LoginRequest(email, password))
 
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_progress, null)
-        val dialog = AlertDialog.Builder(this)
-            .setView(dialogView)
-            .setCancelable(false) // optional
-            .create()
-        dialog.show()
-
-        val postData = LoginRequest(email, password)
-        val client = AppHelper.getHttpClient()
-        val request = AppHelper.postHttpRequest(context, "api/auth/login", postData)
-
-        client.newCall(request).enqueue(object : Callback {
-
-            override fun onResponse(call: Call, response: Response) {
-                (context as Activity).runOnUiThread{
-                    Handler(Looper.getMainLooper()).postDelayed({
-                        dialog.dismiss()
-                        val responseBody = response.body?.string()
-                        if(response.code == 200){
-                            val loginResponse = Gson().fromJson(responseBody, LoginResponse::class.java)
-                            val prefs = AppPreference(context)
-                            val intent = Intent(context, MainAppActivity::class.java)
-                            prefs.saveToken(loginResponse.token)
-                            startActivity(intent)
-                        }else{
-                            val errorResponse = Gson().fromJson(responseBody, ErrorResponse::class.java)
-                            val emailLayout = findViewById<TextInputLayout>(R.id.emailEditTextLayout)
-                            emailLayout.error = errorResponse.error
-                        }
-                    }, 2000)
+        AppHelper.apiCall<LoginResponse>(
+            context, request, LoginResponse::class.java,
+            onSuccess = { login ->
+                dialog.dismiss()
+                if (login.token.isNullOrEmpty()) {
+                    findViewById<TextInputLayout>(R.id.emailEditTextLayout).error =
+                        "Login failed: the server did not return a token."
+                } else {
+                    AppPreference(context).saveToken(login.token!!)
+                    AppHelper.openMain(context, "home")
                 }
+            },
+            onError = { message ->
+                dialog.dismiss()
+                findViewById<TextInputLayout>(R.id.emailEditTextLayout).error = message
             }
-
-            override fun onFailure(call: Call, e: IOException) {
-                (context as Activity).runOnUiThread{
-                    dialog.dismiss()
-                    println(e)
-                }
-            }
-
-        })
-
-
+        )
     }
 
 }

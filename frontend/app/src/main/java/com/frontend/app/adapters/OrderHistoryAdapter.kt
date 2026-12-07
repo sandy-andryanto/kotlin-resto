@@ -23,9 +23,17 @@ import com.frontend.app.helpers.AppHelper
 import com.frontend.app.pages.DetailOrderActivity
 import com.frontend.app.response.OrderResponse
 
-class OrderHistoryAdapter(private val items: List<OrderResponse>) :
+class OrderHistoryAdapter(initial: List<OrderResponse>) :
 
     RecyclerView.Adapter<OrderHistoryAdapter.OrderHistoryViewHolder>() {
+
+    private val items: MutableList<OrderResponse> = initial.toMutableList()
+
+    fun addAll(more: List<OrderResponse>) {
+        val start = items.size
+        items.addAll(more)
+        notifyItemRangeInserted(start, more.size)
+    }
 
     class OrderHistoryViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val orderNumber = view.findViewById<TextView>(R.id.txtOrderId)

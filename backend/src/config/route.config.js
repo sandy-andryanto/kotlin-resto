@@ -45,6 +45,7 @@ router.get('/menu/list', wrap(menu.list));
 // Order Section
 router.get('/order/pending', wrap(order.pending));
 router.get('/order/items', wrap(order.items));
+router.get('/order/initial', wrap(order.initial));
 router.post('/order/save', wrap(order.save));
 router.get('/order/detail/:id', wrap(order.detail));
 router.get('/order/dinein/:id', wrap(order.dineIn));

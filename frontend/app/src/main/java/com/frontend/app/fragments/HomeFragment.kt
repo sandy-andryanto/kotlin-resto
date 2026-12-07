@@ -82,66 +82,49 @@ class HomeFragment : Fragment() {
     }
 
     private fun loadData(view: View) {
+        if (loading) return
         loading = true
-        try {
 
-            val container = view.findViewById<LinearLayout>(R.id.tableContainer)
-            val recyclerView = view.findViewById<RecyclerView>(R.id.recyclerProduct)
-            val txtRevenue = view.findViewById<TextView>(R.id.txtRevenue)
-            val txtSales = view.findViewById<TextView>(R.id.txtSales)
-            val txtDineIn = view.findViewById<TextView>(R.id.txtDineIn)
-            val txtTakeAway = view.findViewById<TextView>(R.id.txtTakeAway)
-            val shimmerLoader = view.findViewById<ShimmerFrameLayout>(R.id.shimmerContent)
-            val mainContent = view.findViewById<ScrollView>(R.id.mainContent)
-            val client = AppHelper.getHttpClient()
-            val request = AppHelper.getHttpRequest(requireContext(), "api/home/summary")
+        val container = view.findViewById<LinearLayout>(R.id.tableContainer)
+        val recyclerView = view.findViewById<RecyclerView>(R.id.recyclerProduct)
+        val txtRevenue = view.findViewById<TextView>(R.id.txtRevenue)
+        val txtSales = view.findViewById<TextView>(R.id.txtSales)
+        val txtDineIn = view.findViewById<TextView>(R.id.txtDineIn)
+        val txtTakeAway = view.findViewById<TextView>(R.id.txtTakeAway)
+        val shimmerLoader = view.findViewById<ShimmerFrameLayout>(R.id.shimmerContent)
+        val mainContent = view.findViewById<ScrollView>(R.id.mainContent)
+        val ctx = requireContext()
+        val request = AppHelper.getHttpRequest(ctx, "api/home/summary")
 
-            recyclerView.layoutManager = LinearLayoutManager(requireContext())
+        recyclerView.layoutManager = LinearLayoutManager(ctx)
+        shimmerLoader.visibility = View.VISIBLE
+        shimmerLoader.startShimmer()
+        mainContent.visibility = View.GONE
 
-            shimmerLoader.visibility = View.VISIBLE
-            shimmerLoader.startShimmer()
-            mainContent.visibility = View.GONE
+        AppHelper.apiCall<SummaryResponse>(
+            ctx, request, SummaryResponse::class.java,
+            onSuccess = { data ->
+                loading = false
+                shimmerLoader.stopShimmer()
+                shimmerLoader.visibility = View.GONE
+                mainContent.visibility = View.VISIBLE
 
-            client.newCall(request).enqueue(object : Callback {
+                txtRevenue.text = "\$ ${String.format("%.2f", data.total_sales.toDouble())}"
+                txtSales.text = data.total_orders.toString()
+                txtDineIn.text = data.total_dine_in.toString()
+                txtTakeAway.text = data.total_take_away.toString()
 
-
-                override fun onFailure(call: Call, e: IOException) {
-                    (context as Activity).runOnUiThread{
-                        loading = false
-                        println(e.toString())
-                    }
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    (context as Activity).runOnUiThread{
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            loading = false
-                            val responseBody = response.body?.string()
-                            val data = Gson().fromJson(responseBody, SummaryResponse::class.java)
-
-                            shimmerLoader.stopShimmer()
-                            shimmerLoader.visibility = View.GONE
-                            mainContent.visibility = View.VISIBLE
-
-                            txtRevenue.setText("\$ ${String.format("%.2f", data.total_sales.toDouble())}")
-                            txtSales.setText(data.total_orders.toString())
-                            txtDineIn.setText(data.total_dine_in.toString())
-                            txtTakeAway.setText(data.total_take_away.toString())
-
-                            val items = data.tables
-                            createTableGrid(container, items)
-
-                            recyclerView.adapter = ProductsAdapter(data.products)
-
-                        }, 2000)
-                    }
-                }
-
-            })
-        }catch (e: Exception){
-            loading = false
-            println("Something went wrong: ${e.message}")
-        }
+                createTableGrid(container, data.tables ?: emptyList())
+                recyclerView.adapter = ProductsAdapter(data.products ?: emptyList())
+            },
+            onError = { message ->
+                loading = false
+                shimmerLoader.stopShimmer()
+                shimmerLoader.visibility = View.GONE
+                mainContent.visibility = View.VISIBLE
+                AppHelper.showToast(ctx, message, true)
+            }
+        )
     }
 
     private fun createTableGrid(container: LinearLayout, items: List<TableResponse>) {

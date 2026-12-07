@@ -11,6 +11,7 @@
 
 package com.frontend.app.fragments
 
+import android.net.Uri
 import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
@@ -54,6 +55,9 @@ class HistoryFragment : Fragment() {
     private var _page: Int = 1
     private var _limit: Int = 10
     private var _search: String? = null
+    private var loadingPage: Boolean = false
+    private var hasMore: Boolean = true
+    private var historyAdapter: OrderHistoryAdapter? = null
 
     var page: Int
         get() = _page
@@ -105,8 +109,9 @@ class HistoryFragment : Fragment() {
 
             override fun afterTextChanged(s: Editable?) {
                 workRunnable = Runnable {
-                    search = s.toString()
-                    loadData(view)
+                    if (!isAdded) return@Runnable
+                    search = s.toString().trim().ifEmpty { null }
+                    loadData(view, reset = true)
                 }
                 handler.postDelayed(workRunnable!!, 500) // Delay in ms
             }
@@ -114,79 +119,76 @@ class HistoryFragment : Fragment() {
 
         val scrollView = view.findViewById<NestedScrollView>(R.id.mainContent)
         scrollView.setOnScrollChangeListener { _, _, scrollY, _, _ ->
-            val content = scrollView.getChildAt(0) // ✅
+            val content = scrollView.getChildAt(0)
             val diff = content.bottom - (scrollView.height + scrollY)
-
-            if (diff <= 0) {
-                page = page + 1
-                loadData(view)
-            }
-
-            if (scrollY == 0) {
-                if (page > 1) {
-                    page = page - 1
-                    loadData(view)
-                }
+            // next page when the user reaches the end (only one request at a time,
+            // and only while the server still has rows)
+            if (diff <= 0 && !loadingPage && hasMore) {
+                loadData(view, reset = false)
             }
         }
 
-
-
-        loadData(view)
+        loadData(view, reset = true)
     }
 
-    private fun loadData(view: View) {
-        try {
+    // reset = first page (new search / first open): replaces the list.
+    // otherwise the next page is appended to the list (the old code replaced the
+    // whole list and its page counter ran away past the last page).
+    private fun loadData(view: View, reset: Boolean) {
+        if (loadingPage && !reset) return
 
-            val shimmerLoader = view.findViewById<ShimmerFrameLayout>(R.id.shimmerContent)
-            val recyclerView = view.findViewById<RecyclerView>(R.id.recyclerOrder)
-            val mainContent = view.findViewById<NestedScrollView>(R.id.mainContent)
+        val shimmerLoader = view.findViewById<ShimmerFrameLayout>(R.id.shimmerContent)
+        val recyclerView = view.findViewById<RecyclerView>(R.id.recyclerOrder)
+        val mainContent = view.findViewById<NestedScrollView>(R.id.mainContent)
+        val ctx = requireContext()
 
-            val client = AppHelper.getHttpClient()
-            var url = "api/history/list?limit=${limit}&page=${page}"
+        val requestPage = if (reset) 1 else page + 1
+        val requestSearch = search
+        var url = "api/history/list?limit=${limit}&page=${requestPage}"
+        if (!requestSearch.isNullOrBlank()) {
+            url += "&search=${Uri.encode(requestSearch)}"
+        }
+        val request = AppHelper.getHttpRequest(ctx, url)
 
-            if(search !== null){
-                url += "&search=${search}"
-            }
-
-            val request = AppHelper.getHttpRequest(requireContext(), url)
-
-            recyclerView.layoutManager = LinearLayoutManager(requireContext())
-
+        loadingPage = true
+        if (reset) {
+            hasMore = true
+            recyclerView.layoutManager = LinearLayoutManager(ctx)
             shimmerLoader.visibility = View.VISIBLE
             shimmerLoader.startShimmer()
             mainContent.visibility = View.GONE
-
-            client.newCall(request).enqueue(object : Callback {
-
-
-                override fun onFailure(call: Call, e: IOException) {
-                    (context as Activity).runOnUiThread {
-                        println(e.toString())
-                    }
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    (context as Activity).runOnUiThread {
-                        Handler(Looper.getMainLooper()).postDelayed({
-                            val responseBody = response.body?.string()
-                            val type = object : TypeToken<List<OrderResponse>>() {}.type
-                            val data: List<OrderResponse> = Gson().fromJson(responseBody, type)
-                            shimmerLoader.stopShimmer()
-                            shimmerLoader.visibility = View.GONE
-                            mainContent.visibility = View.VISIBLE
-                            recyclerView.adapter = OrderHistoryAdapter(data)
-                        }, 2000)
-                    }
-                }
-
-            })
-
-        } catch (e: Exception) {
-            println("Something went wrong: ${e.message}")
         }
-    }
 
+        val type = object : TypeToken<List<OrderResponse>>() {}.type
+        AppHelper.apiCall<List<OrderResponse>>(
+            ctx, request, type,
+            onSuccess = { data ->
+                loadingPage = false
+                // an answer for an older search must not overwrite the newer one
+                if (requestSearch == search) {
+                    page = requestPage
+                    hasMore = data.size >= limit
+                    if (reset || historyAdapter == null) {
+                        historyAdapter = OrderHistoryAdapter(data)
+                        recyclerView.adapter = historyAdapter
+                    } else {
+                        historyAdapter?.addAll(data)
+                    }
+                }
+                shimmerLoader.stopShimmer()
+                shimmerLoader.visibility = View.GONE
+                mainContent.visibility = View.VISIBLE
+            },
+            onError = { message ->
+                loadingPage = false
+                hasMore = false
+                shimmerLoader.stopShimmer()
+                shimmerLoader.visibility = View.GONE
+                mainContent.visibility = View.VISIBLE
+                AppHelper.showToast(ctx, message, true)
+            }
+        )
+    }
 
     companion object {
         /**

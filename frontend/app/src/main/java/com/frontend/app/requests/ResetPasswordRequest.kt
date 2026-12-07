@@ -14,5 +14,5 @@ package com.frontend.app.requests
 data class ResetPasswordRequest(
     val email: String,
     val password: String,
-    val passwordConfirm: String
+    val confirmPassword: String
 )

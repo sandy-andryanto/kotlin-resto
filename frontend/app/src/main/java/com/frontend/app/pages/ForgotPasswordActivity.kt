@@ -90,50 +90,24 @@ class ForgotPasswordActivity : AppCompatActivity() {
         }
     }
 
-    private fun doSubmit(context: Context, email:String) {
+    private fun doSubmit(context: Context, email: String) {
+        val dialog = AppHelper.progressDialog(this)
+        val request = AppHelper.postHttpRequest(context, "api/auth/email/forgot", ForgotPasswordRequest(email))
 
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_progress, null)
-        val dialog = AlertDialog.Builder(this)
-            .setView(dialogView)
-            .setCancelable(false) // optional
-            .create()
-        dialog.show()
-
-        val postData = ForgotPasswordRequest(email)
-        val client = AppHelper.getHttpClient()
-        val request = AppHelper.postHttpRequest(context, "api/auth/email/forgot", postData)
-
-        client.newCall(request).enqueue(object : Callback {
-
-            override fun onResponse(call: Call, response: Response) {
-                (context as Activity).runOnUiThread{
-                    Handler(Looper.getMainLooper()).postDelayed({
-                        dialog.dismiss()
-                        val responseBody = response.body?.string()
-                        if(response.code == 200){
-                            val forgotPasswordResponse = Gson().fromJson(responseBody, ForgotPasswordResponse::class.java)
-                            val intent = Intent(context, ResetPasswordActivity::class.java)
-                            intent.putExtra("token", forgotPasswordResponse.token)
-                            AppHelper.showToast(context, forgotPasswordResponse.message, false)
-                            startActivity(intent)
-                        }else{
-                            val errorResponse = Gson().fromJson(responseBody, ErrorResponse::class.java)
-                            val emailLayout = findViewById<TextInputLayout>(R.id.emailEditTextLayout)
-                            emailLayout.error = errorResponse.error
-                        }
-                    }, 2000)
-                }
+        AppHelper.apiCall<ForgotPasswordResponse>(
+            context, request, ForgotPasswordResponse::class.java,
+            onSuccess = { result ->
+                dialog.dismiss()
+                val intent = Intent(context, ResetPasswordActivity::class.java)
+                intent.putExtra("token", result.token)
+                AppHelper.showToast(context, result.message, false)
+                startActivity(intent)
+            },
+            onError = { message ->
+                dialog.dismiss()
+                findViewById<TextInputLayout>(R.id.emailEditTextLayout).error = message
             }
-
-            override fun onFailure(call: Call, e: IOException) {
-                (context as Activity).runOnUiThread{
-                    dialog.dismiss()
-                    println(e)
-                }
-            }
-
-        })
-
+        )
     }
 
 }

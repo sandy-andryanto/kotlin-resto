@@ -12,8 +12,8 @@
 package com.frontend.app.response
 
 data class  OrderInitResponse(
-    val tables: List<TableResponse>,
-    val menus: List<ProductResponse>,
-    val cart: List<CartResponse>,
-    val order: OrderResponse
+    val tables: List<TableResponse>?,
+    val menus: List<ProductResponse>?,
+    val cart: List<CartResponse>?,
+    val order: OrderResponse?
 )

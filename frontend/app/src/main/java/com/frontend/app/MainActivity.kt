@@ -76,6 +76,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onResponse(call: Call, response: Response) {
+                response.close()
                 val prefs = AppPreference(context)
                 val logged = prefs.isLoggedIn()
                 if(logged){

@@ -108,7 +108,7 @@ class ProfileFragment : Fragment() {
             val name = txtName.text.toString()
             val phone = txtPhone.text.toString()
             val address = txtAddress.text.toString()
-            val gender = selectedGender.toString()
+            val gender = selectedGender ?: ""
             var isValid = true
 
             if (email.isEmpty()) {
@@ -168,96 +168,69 @@ class ProfileFragment : Fragment() {
         loadData(view)
     }
 
-    private fun submitForm(context: Context, postData: ProfileRequest){
-
-        val dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_progress, null)
-        val dialog = AlertDialog.Builder(context)
-            .setView(dialogView)
-            .setCancelable(false) // optional
-            .create()
-        dialog.show()
-
-        val client = AppHelper.getHttpClient()
+    private fun submitForm(context: Context, postData: ProfileRequest) {
+        val dialog = AppHelper.progressDialog(context)
         val request = AppHelper.postHttpRequest(context, "api/profile/update", postData)
 
-        client.newCall(request).enqueue(object : Callback {
-
-            override fun onResponse(call: Call, response: Response) {
-                (context as Activity).runOnUiThread{
-                    Handler(Looper.getMainLooper()).postDelayed({
-                        dialog.dismiss()
-                        val responseBody = response.body?.string()
-                        if(response.code == 200){
-                            val resultResponse = Gson().fromJson(responseBody, SuccessResponse::class.java)
-                            AppHelper.showToast(context, resultResponse.message, false)
-                        }else{
-                            val resultResponse = Gson().fromJson(responseBody, ErrorResponse::class.java)
-                            AppHelper.showToast(context, resultResponse.error, true)
-                        }
-                    }, 2000)
-                }
+        AppHelper.apiCall<SuccessResponse>(
+            context, request, SuccessResponse::class.java,
+            onSuccess = { result ->
+                dialog.dismiss()
+                AppHelper.showToast(context, result.message, false)
+            },
+            onError = { message ->
+                dialog.dismiss()
+                AppHelper.showToast(context, message, true)
             }
-
-            override fun onFailure(call: Call, e: IOException) {
-                (context as Activity).runOnUiThread{
-                    dialog.dismiss()
-                    println(e)
-                }
-            }
-
-        })
-
+        )
     }
 
-    private fun loadData(view: View){
-
+    private fun loadData(view: View) {
         val mainContent = view.findViewById<ScrollView>(R.id.scrollView)
         val shimmerLoader = view.findViewById<ShimmerFrameLayout>(R.id.shimmerContent)
-        val client = AppHelper.getHttpClient()
-        val request = AppHelper.getHttpRequest(requireContext(), "api/profile/detail")
+        val ctx = requireContext()
+        val request = AppHelper.getHttpRequest(ctx, "api/profile/detail")
 
         shimmerLoader.visibility = View.VISIBLE
         shimmerLoader.startShimmer()
         mainContent.visibility = View.GONE
 
-        client.newCall(request).enqueue(object : Callback {
+        AppHelper.apiCall<UserResponse>(
+            ctx, request, UserResponse::class.java,
+            onSuccess = { user ->
+                val txtEmail = view.findViewById<TextInputEditText>(R.id.emailEditText)
+                val txtPhone = view.findViewById<TextInputEditText>(R.id.phoneEditText)
+                val txtName = view.findViewById<TextInputEditText>(R.id.nameEditText)
+                val txtAddress = view.findViewById<TextInputEditText>(R.id.addressEditText)
+                val optGender = view.findViewById<AutoCompleteTextView>(R.id.genderDropdown)
+                // user.x.toString() on a null field used to write the text "null" into the form
+                txtEmail.setText(user.email ?: "")
+                txtPhone.setText(user.phone ?: "")
+                txtName.setText(user.name ?: "")
+                txtAddress.setText(user.address ?: "")
 
-            override fun onFailure(call: Call, e: IOException) {
-                (context as Activity).runOnUiThread{
-                    println(e.toString())
+                when (user.gender?.lowercase()) {
+                    "male" -> {
+                        optGender.setText("Male", false)
+                        selectedGender = "male"
+                    }
+                    "female" -> {
+                        optGender.setText("Female", false)
+                        selectedGender = "female"
+                    }
                 }
 
+                shimmerLoader.stopShimmer()
+                shimmerLoader.visibility = View.GONE
+                mainContent.visibility = View.VISIBLE
+            },
+            onError = { message ->
+                shimmerLoader.stopShimmer()
+                shimmerLoader.visibility = View.GONE
+                mainContent.visibility = View.VISIBLE
+                AppHelper.showToast(ctx, message, true)
             }
-
-            override fun onResponse(call: Call, response: Response) {
-                (context as Activity).runOnUiThread{
-                    Handler(Looper.getMainLooper()).postDelayed({
-                        val responseBody = response.body?.string()
-                        val user = Gson().fromJson(responseBody, UserResponse::class.java)
-                        val txtEmail = view.findViewById<TextInputEditText>(R.id.emailEditText)
-                        val txtPhone = view.findViewById<TextInputEditText>(R.id.phoneEditText)
-                        val txtName = view.findViewById<TextInputEditText>(R.id.nameEditText)
-                        val txtAddress = view.findViewById<TextInputEditText>(R.id.addressEditText)
-                        val optGender = view.findViewById<AutoCompleteTextView>(R.id.genderDropdown)
-                        txtEmail.setText(user.email.toString())
-                        txtPhone.setText(user.phone.toString())
-                        txtName.setText(user.name.toString())
-                        txtAddress.setText(user.address.toString())
-
-                        if(user.gender.toString().equals("male")){
-                            optGender.setText("Male", false)
-                        }else{
-                            optGender.setText("Female", false)
-                        }
-
-                        shimmerLoader.stopShimmer()
-                        shimmerLoader.visibility = View.GONE
-                        mainContent.visibility = View.VISIBLE
-                    }, 2000)
-                }
-            }
-
-        })
+        )
     }
 
     private fun showConfirmationDialog() {
@@ -267,6 +240,8 @@ class ProfileFragment : Fragment() {
             .setPositiveButton("Yes, Continue") { dialog, _ ->
                 val prefs = AppPreference(requireContext())
                 val intent = Intent(requireContext(), LoginActivity::class.java)
+                // clear the back stack so Back cannot return to the app after logout
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 dialog.dismiss()
                 prefs.clear()
                 startActivity(intent)

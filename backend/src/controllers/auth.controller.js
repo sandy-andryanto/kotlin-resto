@@ -13,14 +13,17 @@ const validate = require('validate.js');
 const User = require('../models/user.model');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-const { faker } = require('@faker-js/faker');
+const crypto = require('crypto');
 
+// Strip secrets before a user row leaves the API.
 function omitPassword(user) {
     const {
         password,
+        forgot_password_token,
+        forgot_password_expired,
         ...userWithoutPassword
-    } = user;
-    let result = userWithoutPassword;
+    } = user.toJSON();
+    return userWithoutPassword;
 }
 
 async function login(req, res) {
@@ -94,7 +97,7 @@ async function forgot(req, res) {
     let email = req.body.email;
     let user = await User.findOne({ where: { email: email } })
     let today = new Date()
-    let token = faker.string.uuid()
+    let token = crypto.randomUUID()
 
     today.setHours(today.getHours() + 1)
 
@@ -157,8 +160,13 @@ async function reset(req, res) {
         return;
     }
 
-    if(user.forgot_password_token != token){
+    if(!user.forgot_password_token || user.forgot_password_token !== token){
         res.status(400).json({ error: "We can't find a user with that token is invalid" });
+        return;
+    }
+
+    if(!user.forgot_password_expired || new Date(user.forgot_password_expired) < new Date()){
+        res.status(400).json({ error: "This password reset token has expired." });
         return;
     }
 

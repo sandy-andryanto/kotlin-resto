@@ -44,6 +44,31 @@ async function items(req, res) {
     return;
 }
 
+// Data for the "create order" screen: free tables, active menu and a fresh order
+// number / customer name (the Android client expects the same shape as /order/detail).
+async function initial(req, res) {
+    let tables = await Table.findAll({ where: { status: 1 }, order: [['id', 'ASC']] })
+    let menus = await Menu.findAll({ where: { status: 1 }, order: [['rating', 'DESC'], ['id', 'ASC']] });
+    const now = new Date()
+    const pad = (n, len = 2) => String(n).padStart(len, '0')
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
+    const orderNumber = `${stamp}${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}${Math.floor(100 + Math.random() * 900)}`
+
+    res.status(200).send({
+        tables: tables,
+        menus: menus,
+        cart: [],
+        order: {
+            order_number: orderNumber,
+            customer_name: `Customer ${stamp}`,
+            table_number: '',
+            order_type: '',
+            status: 0
+        }
+    });
+    return;
+}
+
 async function save(req, res) {
 
     const rules = {
@@ -68,7 +93,17 @@ async function save(req, res) {
         return;
     }
 
-    if (!req.body.cart) {
+    if (!['Dine In', 'Take Away'].includes(req.body.order_type)) {
+        res.status(400).json({ error: "Order type must be Dine In or Take Away" });
+        return;
+    }
+
+    if (req.body.order_type === 'Dine In' && !req.body.table_number) {
+        res.status(400).json({ error: "Table number is required for Dine In orders" });
+        return;
+    }
+
+    if (!req.body.cart || (Array.isArray(req.body.cart) && req.body.cart.length === 0)) {
         res.status(400).json({ error: "Cart is empty" });
         return;
     }
@@ -91,6 +126,9 @@ async function save(req, res) {
     let total_paid = toNumber(req.body.total_paid) || 0
     let tableNumber = req.body.table_number ? req.body.table_number : 'TAKE AWAY'
     let status = parseInt(req.body.status)
+    if (!Number.isFinite(status)) {
+        status = 0
+    }
 
     // Everything below succeeds or fails together (the Mongo version had no such guarantee).
     const t = await sequelize.transaction();
@@ -100,7 +138,7 @@ async function save(req, res) {
 
         for (const row of cartData) {
 
-            let menu = await Menu.findOne({ where: { name: row.name }, transaction: t })
+            let menu = await Menu.findOne({ where: { name: row.name || row.menu_name || '' }, transaction: t })
 
             if (menu === null) {
                 continue
@@ -135,7 +173,7 @@ async function save(req, res) {
                 cashier_name: user.name,
                 total_item: total_item,
                 total_paid: total_paid,
-                status: req.body.status
+                status: status
             }, { transaction: t });
         } else {
             orderCurrent.table_number = tableNumber
@@ -144,7 +182,7 @@ async function save(req, res) {
             orderCurrent.cashier_name = user.name
             orderCurrent.total_item = total_item
             orderCurrent.total_paid = total_paid
-            orderCurrent.status = req.body.status
+            orderCurrent.status = status
             await orderCurrent.save({ transaction: t })
         }
 
@@ -185,6 +223,7 @@ async function detail(req, res) {
         order: order,
         cart: cart,
         tables: tables,
+        menus: additional,
         additional: additional
     }
 
@@ -195,7 +234,9 @@ async function detail(req, res) {
 async function dineIn(req, res) {
 
     let id = req.params.id;
-    let order = await Order.findOne({ where: { table_number: id }, order: [['id', 'ASC']] })
+    // The open (status 0) order of the table. Finished orders of the same table
+    // (status 1) used to be returned too, which made checkout load an old bill.
+    let order = await Order.findOne({ where: { table_number: id, status: 0 }, order: [['id', 'DESC']] })
 
     if (order === null) {
         res.status(400).json({ error: 'These order do not match our records.' });
@@ -206,11 +247,13 @@ async function dineIn(req, res) {
     let menus = await Menu.findAll()
     let obj = []
 
-    carts.map((c) => {
-        let menu = menus.filter((m)=> m.name === c.menu_name)
-        if(menu.length > 0){
-            let mn =  menu[0]
-            let objNew = {
+    carts.forEach((c) => {
+        let mn = menus.find((m) => m.name === c.menu_name)
+        if (mn) {
+            obj.push({
+                // the app identifies cart lines by menu id
+                _id: mn.id,
+                id: mn.id,
                 image: mn.image,
                 name: mn.name,
                 price: mn.price,
@@ -218,17 +261,11 @@ async function dineIn(req, res) {
                 rating: mn.rating,
                 qty: c.qty,
                 total: c.total
-            }
-            obj.push(objNew)
+            })
         }
     })
 
-    let payload = {
-        order: order,
-        cart: obj
-    }
-
-    res.status(200).send(payload);
+    res.status(200).send({ order: order, cart: obj });
     return;
 }
 
@@ -237,5 +274,6 @@ module.exports = {
     save,
     detail,
     items,
+    initial,
     dineIn
 }
